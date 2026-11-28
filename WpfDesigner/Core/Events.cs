@@ -13,6 +13,7 @@ public static class Events
     public static readonly string[] All =
     {
         "Click", "Checked", "Unchecked", "TextChanged", "SelectionChanged", "ValueChanged",
+        "SelectedItemChanged", "Expanded", "Collapsed",
         "MouseLeftButtonDown", "GotFocus", "LostFocus", "Loaded"
     };
 
@@ -23,6 +24,8 @@ public static class Events
         if (el is TextBox) yield return "TextChanged";
         if (el is Selector) yield return "SelectionChanged";
         if (el is RangeBase) yield return "ValueChanged";
+        if (el is TreeView) yield return "SelectedItemChanged";
+        if (el is Expander) { yield return "Expanded"; yield return "Collapsed"; }
         yield return "MouseLeftButtonDown";
         yield return "GotFocus";
         yield return "LostFocus";
@@ -34,6 +37,7 @@ public static class Events
         "TextChanged" => "TextChangedEventArgs",
         "SelectionChanged" => "SelectionChangedEventArgs",
         "ValueChanged" => "RoutedPropertyChangedEventArgs<double>",
+        "SelectedItemChanged" => "RoutedPropertyChangedEventArgs<object>",
         "MouseLeftButtonDown" => "MouseButtonEventArgs",
         _ => "RoutedEventArgs"
     };
