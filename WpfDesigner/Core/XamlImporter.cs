@@ -29,9 +29,20 @@ public static class XamlImporter
             return tag[..end].TrimEnd() + $" Uid=\"{string.Join(";", evs)}\"" + (tag.EndsWith("/>") ? " />" : ">");
         });
 
+    private static readonly Regex ImageTagRx = new(@"^<Image[\s/>]", RegexOptions.Compiled);
+    private static readonly Regex SourceAttrRx = new(@"\sSource\s*=\s*""", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Image sources are kept as text in Tag (so a missing file can never break parsing/undo) and
+    /// loaded afterwards on a best-effort basis. The generator writes them back out as Source.
+    /// </summary>
+    private static string StashImageSources(string xaml) =>
+        TagRx.Replace(xaml, m => ImageTagRx.IsMatch(m.Value) ? SourceAttrRx.Replace(m.Value, " Tag=\"") : m.Value);
+
     public static Imported Parse(string xaml)
     {
         xaml = ClassRx.Replace(xaml, "");
+        xaml = StashImageSources(xaml);
         xaml = ExtractEvents(xaml);
         var root = XamlReader.Parse(xaml);
 
@@ -62,7 +73,11 @@ public static class XamlImporter
 
         var kids = canvas.Children.OfType<FrameworkElement>().ToList();
         canvas.Children.Clear();
-        foreach (var k in kids) k.IsHitTestVisible = false;
+        foreach (var k in kids)
+        {
+            k.IsHitTestVisible = false;
+            if (k is Image img && img.Tag is string src) ElementProps.TryLoadImage(img, src);
+        }
 
         return new Imported(title, width, height, canvas.Background, kids);
     }
