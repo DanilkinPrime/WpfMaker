@@ -19,6 +19,7 @@ public static class ElementProps
         "BorderBrush", "BorderThickness", "CornerRadius", "Padding",
         "FontSize", "FontFamily", "FontWeight", "FontStyle",
         "TextWrapping", "TextAlignment", "HorizontalContentAlignment", "VerticalContentAlignment",
+        "AcceptsReturn", "IsReadOnly", "IsEditable", "IsExpanded", "Orientation", "Stretch",
         "IsChecked", "IsEnabled", "Visibility", "Opacity",
         "Minimum", "Maximum", "Value"
     };
@@ -34,7 +35,34 @@ public static class ElementProps
         return f?.GetValue(null) as DependencyProperty;
     }
 
-    public static bool HasItems(FrameworkElement el) => el is ComboBox || el is ListBox;
+    public static bool HasItems(FrameworkElement el) =>
+        el is ComboBox || el is ListBox || el is TabControl || el is TreeView;
+
+    /// <summary>Item element name and the attribute that carries its text, for XAML output.</summary>
+    public static (string Tag, string Attr) ItemTag(FrameworkElement el) => el switch
+    {
+        ComboBox => ("ComboBoxItem", "Content"),
+        ListView => ("ListViewItem", "Content"),
+        TabControl => ("TabItem", "Header"),
+        TreeView => ("TreeViewItem", "Header"),
+        _ => ("ListBoxItem", "Content")
+    };
+
+    /// <summary>Loads an image for display. Never throws: a bad path just shows nothing.</summary>
+    public static void TryLoadImage(System.Windows.Controls.Image img, string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path)) { img.Source = null; return; }
+            var bi = new System.Windows.Media.Imaging.BitmapImage();
+            bi.BeginInit();
+            bi.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            bi.UriSource = new Uri(path, UriKind.RelativeOrAbsolute);
+            bi.EndInit();
+            img.Source = bi;
+        }
+        catch { img.Source = null; }
+    }
 
     // ---------- formatting / parsing ----------
 
@@ -86,7 +114,13 @@ public static class ElementProps
         var list = new List<string>();
         if (el is ItemsControl ic)
             foreach (var i in ic.Items)
-                list.Add(i is ContentControl c ? c.Content?.ToString() ?? "" : i?.ToString() ?? "");
+                list.Add(i switch
+                {
+                    TabItem t => t.Header?.ToString() ?? "",
+                    TreeViewItem tv => tv.Header?.ToString() ?? "",
+                    ContentControl c => c.Content?.ToString() ?? "",
+                    _ => i?.ToString() ?? ""
+                });
         return list;
     }
 
@@ -97,7 +131,14 @@ public static class ElementProps
         foreach (var part in text.Split(','))
         {
             var p = part.Trim();
-            if (p.Length > 0) ic.Items.Add(p);
+            if (p.Length == 0) continue;
+            object item = el switch
+            {
+                TabControl => new TabItem { Header = p },
+                TreeView => new TreeViewItem { Header = p },
+                _ => p
+            };
+            ic.Items.Add(item);
         }
     }
 
@@ -110,6 +151,7 @@ public static class ElementProps
         yield return "Top";
         yield return "Width";
         yield return "Height";
+        if (el is System.Windows.Controls.Image) yield return "Source";
         foreach (var n in Names)
         {
             if (n is "Name" or "Width" or "Height") continue;
@@ -126,6 +168,7 @@ public static class ElementProps
             case "Left": return Fmt(Canvas.GetLeft(el));
             case "Top": return Fmt(Canvas.GetTop(el));
             case "Items": return HasItems(el) ? string.Join(", ", GetItems(el)) : null;
+            case "Source": return el is System.Windows.Controls.Image im ? im.Tag as string ?? "" : null;
         }
         var dp = FindDp(el.GetType(), name);
         if (dp == null) return null;
@@ -153,6 +196,13 @@ public static class ElementProps
             case "Left": Canvas.SetLeft(el, ParseDouble(text)); return;
             case "Top": Canvas.SetTop(el, ParseDouble(text)); return;
             case "Items": SetItems(el, text); return;
+            case "Source":
+                if (el is System.Windows.Controls.Image img)
+                {
+                    img.Tag = text.Trim();
+                    TryLoadImage(img, text.Trim());
+                }
+                return;
             case "Name":
                 text = text.Trim();
                 if (text.Length > 0 && !IsIdentifier(text))
