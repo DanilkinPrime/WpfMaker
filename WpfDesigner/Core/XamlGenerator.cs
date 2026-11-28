@@ -74,6 +74,7 @@ public static class XamlGenerator
             var v = ElementProps.GetLocal(el, n);
             if (v != null) A(n, v);
         }
+        if (el is Image img && img.Tag is string src && src.Length > 0) A("Source", src);
         foreach (var kv in Events.Get(el)) A(kv.Key, kv.Value);
 
         sb.Append(pad).Append('<').Append(tag);
@@ -82,9 +83,9 @@ public static class XamlGenerator
         var items = ElementProps.HasItems(el) ? ElementProps.GetItems(el) : new List<string>();
         if (items.Count == 0) { sb.Append(" />\n"); return; }
 
-        var itemTag = el is ComboBox ? "ComboBoxItem" : "ListBoxItem";
+        var (itemTag, itemAttr) = ElementProps.ItemTag(el);
         sb.Append(">\n");
-        foreach (var i in items) sb.Append(pad).Append($"    <{itemTag} Content=\"{Esc(i)}\" />\n");
+        foreach (var i in items) sb.Append(pad).Append($"    <{itemTag} {itemAttr}=\"{Esc(i)}\" />\n");
         sb.Append(pad).Append($"</{tag}>\n");
     }
 
