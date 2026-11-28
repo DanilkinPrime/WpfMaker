@@ -271,7 +271,7 @@ public partial class MainWindow : Window
     {
         PushUndo();
         var el = tool.Create();
-        el.Name = ElementFactory.NextName(FormCanvas, tool.Name);
+        el.Name = ElementFactory.NextName(FormCanvas, el.GetType().Name);
         el.IsHitTestVisible = false;
         Canvas.SetLeft(el, Math.Max(0, Snap(at.X)));
         Canvas.SetTop(el, Math.Max(0, Snap(at.Y)));
