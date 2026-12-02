@@ -1,7 +1,9 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using WpfDesigner.Core;
 using Rectangle = System.Windows.Shapes.Rectangle;
@@ -36,6 +38,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SourceInitialized += (_, _) => UseDarkTitleBar();
         var view = new ListCollectionView(ElementFactory.Tools.ToList());
         view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(ToolInfo.Category)));
         ToolList.ItemsSource = view;
@@ -43,6 +46,22 @@ public partial class MainWindow : Window
     }
 
     // ------------------------------------------------------------------ helpers
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    /// <summary>Dark title bar on Windows 10 (20H1+) and 11. Silently does nothing elsewhere.</summary>
+    private void UseDarkTitleBar()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            var on = 1;
+            if (DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int)) != 0)
+                DwmSetWindowAttribute(hwnd, 19, ref on, sizeof(int));
+        }
+        catch { /* purely cosmetic */ }
+    }
 
     private void Status(string msg) => StatusText.Text = msg;
 
