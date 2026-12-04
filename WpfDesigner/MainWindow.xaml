@@ -86,7 +86,18 @@
                                     MouseLeftButtonDown="Form_MouseLeftButtonDown"
                                     MouseMove="Form_MouseMove"
                                     MouseLeftButtonUp="Form_MouseLeftButtonUp"
+                                    PreviewMouseRightButtonDown="Form_PreviewMouseRightButtonDown"
+                                    ContextMenuOpening="Form_ContextMenuOpening"
                                     DragOver="Form_DragOver" Drop="Form_Drop">
+                                <Border.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Duplicate" InputGestureText="Ctrl+D" Click="Duplicate_Click" />
+                                        <MenuItem Header="Delete" InputGestureText="Del" Click="Delete_Click" />
+                                        <Separator />
+                                        <MenuItem Header="Bring to front" Click="Front_Click" />
+                                        <MenuItem Header="Send to back" Click="Back_Click" />
+                                    </ContextMenu>
+                                </Border.ContextMenu>
                                 <!-- TextElement.Foreground stops the dark theme text color leaking into the controls being designed -->
                                 <Canvas x:Name="FormCanvas" Width="800" Height="450" Background="White"
                                         TextElement.Foreground="Black" ClipToBounds="True" />
@@ -101,7 +112,7 @@
                         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="6">
                             <Button Style="{StaticResource DarkButton}" Content="Apply to designer" Padding="10,3" Click="ApplyXaml_Click" />
                             <TextBlock VerticalAlignment="Center" Margin="10,0" Foreground="{StaticResource TextMutedBrush}"
-                                       Text="Root must be a Window or Canvas containing absolutely positioned controls." />
+                                       Text="Root must be a Window or Canvas with absolutely positioned controls. Window.Resources is supported." />
                         </StackPanel>
                         <local:CodeEditor x:Name="XamlBox" Language="Xaml" TextChanged="XamlBox_TextChanged" />
                     </DockPanel>

@@ -45,8 +45,9 @@ public static class Events
     public static Dictionary<string, string> Get(FrameworkElement el)
     {
         var d = new Dictionary<string, string>();
-        if (string.IsNullOrEmpty(el.Uid)) return d;
-        foreach (var part in el.Uid.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        var evs = ResourceRefs.Split(el.Uid).Events;
+        if (evs.Length == 0) return d;
+        foreach (var part in evs.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             var i = part.IndexOf(':');
             if (i > 0) d[part[..i]] = part[(i + 1)..];
@@ -58,6 +59,6 @@ public static class Events
     {
         var d = Get(el);
         if (string.IsNullOrWhiteSpace(handler)) d.Remove(ev); else d[ev] = handler.Trim();
-        el.Uid = string.Join(";", d.Select(kv => kv.Key + ":" + kv.Value));
+        el.Uid = ResourceRefs.Join(string.Join(";", d.Select(kv => kv.Key + ":" + kv.Value)), ResourceRefs.Get(el));
     }
 }

@@ -56,10 +56,16 @@ public partial class MainWindow : Window
 
     private string Ns => ProjectExporter.Sanitize(ProjectNameBox.Text);
 
+    // Window.Resources, kept as raw XAML text (so it round-trips untouched) plus the xmlns:prefix lines it needs.
+    private string _resXaml = "";
+    private string _extraNs = "";
+
+    private string WindowXaml() => XamlGenerator.WindowXaml(FormCanvas, _title, Ns, _resXaml, _extraNs);
+
     // ------------------------------------------------------------------ undo / redo
 
     private (string, int) Snapshot() =>
-        (XamlGenerator.DesignXaml(FormCanvas, _title), _sel == null ? -1 : FormCanvas.Children.IndexOf(_sel));
+        (XamlGenerator.DesignXaml(FormCanvas, _title, _resXaml, _extraNs), _sel == null ? -1 : FormCanvas.Children.IndexOf(_sel));
 
     private void PushUndo()
     {
@@ -97,6 +103,9 @@ public partial class MainWindow : Window
         FormCanvas.Width = imp.Width;
         FormCanvas.Height = imp.Height;
         FormCanvas.Background = imp.Background;
+        FormCanvas.Resources = imp.Resources;
+        _resXaml = imp.ResourcesXaml;
+        _extraNs = imp.ExtraNamespaces;
         _title = imp.Title;
         foreach (var el in imp.Elements) FormCanvas.Children.Add(el);
         FormCanvas.UpdateLayout();
@@ -115,7 +124,7 @@ public partial class MainWindow : Window
     private void RefreshXaml()
     {
         _setXamlText = true;
-        XamlBox.Text = XamlGenerator.WindowXaml(FormCanvas, _title, Ns);
+        XamlBox.Text = WindowXaml();
         _setXamlText = false;
         _xamlDirty = false;
     }
@@ -276,7 +285,7 @@ public partial class MainWindow : Window
 
     private void CopyXaml_Click(object sender, RoutedEventArgs e)
     {
-        Clipboard.SetText(XamlGenerator.WindowXaml(FormCanvas, _title, Ns));
+        Clipboard.SetText(WindowXaml());
         Status("XAML copied to clipboard");
     }
 
@@ -288,6 +297,9 @@ public partial class MainWindow : Window
         FormCanvas.Width = 800;
         FormCanvas.Height = 450;
         FormCanvas.Background = System.Windows.Media.Brushes.White;
+        FormCanvas.Resources = new ResourceDictionary();
+        _resXaml = "";
+        _extraNs = "";
         _title = "MainWindow";
         CodeBox.Text = CodeTemplate.Replace("__NS__", Ns);
         _undo.Clear();
@@ -329,7 +341,7 @@ public partial class MainWindow : Window
     {
         var dlg = new SaveFileDialog { Filter = "XAML files (*.xaml)|*.xaml", FileName = "MainWindow.xaml" };
         if (dlg.ShowDialog(this) != true) return;
-        File.WriteAllText(dlg.FileName, XamlGenerator.WindowXaml(FormCanvas, _title, Ns));
+        File.WriteAllText(dlg.FileName, WindowXaml());
         File.WriteAllText(dlg.FileName + ".cs", CodeBox.Text);
         Status("Saved " + dlg.FileName + " (+ .xaml.cs)");
     }
@@ -341,7 +353,7 @@ public partial class MainWindow : Window
         try
         {
             var dir = Path.Combine(dlg.FolderName, Ns);
-            ProjectExporter.Export(dir, Ns, XamlGenerator.WindowXaml(FormCanvas, _title, Ns), CodeBox.Text);
+            ProjectExporter.Export(dir, Ns, WindowXaml(), CodeBox.Text);
             Status("Exported to " + dir);
             if (MessageBox.Show(this,
                     $"Project exported to:\n{dir}\n\nIt builds with `dotnet build` (.NET 8 SDK) and includes a GitHub Actions workflow.\n\nOpen the folder?",

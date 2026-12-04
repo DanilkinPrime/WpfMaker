@@ -84,6 +84,8 @@ public sealed class CodeEditor : Border
             BorderThickness = new Thickness(0), Template = template
         };
 
+        _box.ContextMenu = TextMenu.Create(_box);
+
         _grid.Children.Add(_view);
         _grid.Children.Add(_box);
         _scroll.Content = _grid;

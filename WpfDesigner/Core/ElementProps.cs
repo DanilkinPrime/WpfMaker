@@ -21,7 +21,7 @@ public static class ElementProps
         "TextWrapping", "TextAlignment", "HorizontalContentAlignment", "VerticalContentAlignment",
         "AcceptsReturn", "IsReadOnly", "IsEditable", "IsExpanded", "Orientation", "Stretch",
         "IsChecked", "IsEnabled", "Visibility", "Opacity",
-        "Minimum", "Maximum", "Value"
+        "Minimum", "Maximum", "Value", "Style"
     };
 
     private static readonly Regex Identifier = new(@"^[A-Za-z_]\w*$", RegexOptions.Compiled);
@@ -170,6 +170,8 @@ public static class ElementProps
             case "Items": return HasItems(el) ? string.Join(", ", GetItems(el)) : null;
             case "Source": return el is System.Windows.Controls.Image im ? im.Tag as string ?? "" : null;
         }
+        if (ResourceRefs.Get(el).TryGetValue(name, out var refText)) return refText;
+        if (name == "Style") return "";
         var dp = FindDp(el.GetType(), name);
         if (dp == null) return null;
         var v = el.GetValue(dp);
@@ -180,6 +182,7 @@ public static class ElementProps
     /// <summary>Only properties that were explicitly set (used when writing XAML).</summary>
     public static string? GetLocal(FrameworkElement el, string name)
     {
+        if (name == "Style") return null; // written only through a resource reference
         var dp = FindDp(el.GetType(), name);
         if (dp == null) return null;
         var lv = el.ReadLocalValue(dp);
@@ -216,6 +219,24 @@ public static class ElementProps
 
         var dp = FindDp(el.GetType(), name) ?? throw new InvalidOperationException($"{name} is not supported here.");
         var t = dp.PropertyType;
+        var trimmed = text.Trim();
+
+        // {StaticResource Key} / {DynamicResource Key}: look the resource up and remember the reference
+        if (ResourceRefs.TryParse(trimmed, out var key))
+        {
+            var res = el.TryFindResource(key)
+                ?? throw new InvalidOperationException($"Resource '{key}' was not found in the window resources.");
+            el.SetValue(dp, res);
+            ResourceRefs.Set(el, name, trimmed);
+            return;
+        }
+        if (name == "Style")
+        {
+            if (trimmed.Length == 0) { el.ClearValue(dp); ResourceRefs.Set(el, name, null); return; }
+            throw new FormatException("Style must be a resource reference, e.g. {StaticResource MyStyle}.");
+        }
+
+        ResourceRefs.Set(el, name, null);
         if (text.Length == 0 && t != typeof(string)) { el.ClearValue(dp); return; }
         el.SetValue(dp, FromText(t, text));
     }

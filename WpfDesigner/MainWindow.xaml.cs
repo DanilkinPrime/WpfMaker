@@ -222,6 +222,20 @@ public partial class MainWindow : Window
         FormBorder.CaptureMouse();
     }
 
+    /// <summary>Right click selects the element under the cursor, then the context menu acts on it.</summary>
+    private void Form_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_dragging || _resizing) return;
+        FormBorder.Focus();
+        var hit = HitTest(e.GetPosition(FormCanvas));
+        if (hit != _sel) Select(hit);
+    }
+
+    private void Form_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (_sel == null) e.Handled = true; // nothing under the cursor: no menu
+    }
+
     private void Form_MouseMove(object sender, MouseEventArgs e)
     {
         if (!_dragging || _sel == null || e.LeftButton != MouseButtonState.Pressed) return;
@@ -348,7 +362,7 @@ public partial class MainWindow : Window
     {
         if (_sel == null) return;
         PushUndo();
-        var clone = XamlImporter.Parse(XamlGenerator.SingleXaml(_sel)).Elements[0];
+        var clone = XamlImporter.Parse(XamlGenerator.SingleXaml(_sel, _resXaml, _extraNs)).Elements[0];
         clone.Name = ElementFactory.NextName(FormCanvas, _sel.GetType().Name);
         Canvas.SetLeft(clone, Canvas.GetLeft(_sel) + 16);
         Canvas.SetTop(clone, Canvas.GetTop(_sel) + 16);

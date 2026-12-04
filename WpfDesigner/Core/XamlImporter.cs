@@ -6,7 +6,11 @@ using System.Windows.Media;
 
 namespace WpfDesigner.Core;
 
-public sealed record Imported(string Title, double Width, double Height, Brush? Background, List<FrameworkElement> Elements);
+/// <param name="Resources">The window's resources as a ResourceDictionary (applied to the design canvas).</param>
+/// <param name="ResourcesXaml">The raw XAML inside Window.Resources, kept as text so it round-trips untouched.</param>
+/// <param name="ExtraNamespaces">Additional xmlns:prefix declarations of the root element (one per line).</param>
+public sealed record Imported(string Title, double Width, double Height, Brush? Background,
+    List<FrameworkElement> Elements, ResourceDictionary Resources, string ResourcesXaml, string ExtraNamespaces);
 
 public static class XamlImporter
 {
@@ -15,19 +19,65 @@ public static class XamlImporter
     private static readonly Regex EvRx = new(
         @"\s(" + string.Join("|", Events.All) + @")\s*=\s*""([A-Za-z_]\w*)""", RegexOptions.Compiled);
 
+    private static readonly Regex ResRefRx = new(
+        @"\s([A-Za-z_][\w:.]*)\s*=\s*""(\{\s*(?:StaticResource|DynamicResource)\s+[^{}""]+\})""", RegexOptions.Compiled);
+    private static readonly Regex TagNameRx = new(@"^<([\w:.]+)", RegexOptions.Compiled);
+
     /// <summary>
     /// Event attributes (Click="...") cannot be parsed without a code-behind class, so they are moved
-    /// into Uid ("Click:Handler;...") before parsing. See <see cref="Events"/>.
+    /// into Uid ("Click:Handler;...") before parsing. {StaticResource}/{DynamicResource} attributes stay in the
+    /// text (so the designer shows them) and are also remembered in Uid after a '|'. See <see cref="Events"/>
+    /// and <see cref="ResourceRefs"/>.
     /// </summary>
     private static string ExtractEvents(string xaml) =>
         TagRx.Replace(xaml, m =>
         {
+            var tag = m.Value;
+            var name = TagNameRx.Match(tag).Groups[1].Value;
             var evs = new List<string>();
-            var tag = EvRx.Replace(m.Value, e => { evs.Add(e.Groups[1].Value + ":" + e.Groups[2].Value); return ""; });
-            if (evs.Count == 0) return m.Value;
+            tag = EvRx.Replace(tag, e => { evs.Add(e.Groups[1].Value + ":" + e.Groups[2].Value); return ""; });
+
+            var refs = new List<KeyValuePair<string, string>>();
+            if (name is not ("Window" or "Canvas") && !name.EndsWith(".Resources"))
+                foreach (Match r in ResRefRx.Matches(tag))
+                    if (!r.Groups[1].Value.StartsWith("xmlns") && r.Groups[1].Value != "Uid")
+                        refs.Add(new(r.Groups[1].Value, r.Groups[2].Value));
+
+            if (evs.Count == 0 && refs.Count == 0) return m.Value;
+            var uid = ResourceRefs.Join(string.Join(";", evs), refs);
             var end = tag.EndsWith("/>") ? tag.Length - 2 : tag.Length - 1;
-            return tag[..end].TrimEnd() + $" Uid=\"{string.Join(";", evs)}\"" + (tag.EndsWith("/>") ? " />" : ">");
+            return tag[..end].TrimEnd() + $" Uid=\"{uid}\"" + (tag.EndsWith("/>") ? " />" : ">");
         });
+
+    // Window.Resources / Canvas.Resources (property element syntax)
+    private static readonly Regex ResourcesRx = new(
+        @"<(?<r>Window|Canvas)\.Resources\s*(?:/>|>(?<inner>[\s\S]*?)</\k<r>\.Resources\s*>)", RegexOptions.Compiled);
+    private static readonly Regex XmlnsRx = new(
+        @"\s(xmlns:(?!x\b)[\w.\-]+\s*=\s*""[^""]*"")", RegexOptions.Compiled);
+
+    /// <summary>Applies <paramref name="f"/> to everything except the resources blocks.</summary>
+    private static string OutsideResources(string xaml, Func<string, string> f)
+    {
+        var sb = new System.Text.StringBuilder();
+        var pos = 0;
+        foreach (Match m in ResourcesRx.Matches(xaml))
+        {
+            sb.Append(f(xaml[pos..m.Index])).Append(m.Value);
+            pos = m.Index + m.Length;
+        }
+        return sb.Append(f(xaml[pos..])).ToString();
+    }
+
+    /// <summary>Removes the common leading whitespace so the block can be re-indented when written.</summary>
+    private static string Dedent(string raw)
+    {
+        var lines = raw.Replace("\r\n", "\n").Split('\n').ToList();
+        while (lines.Count > 0 && lines[0].Trim().Length == 0) lines.RemoveAt(0);
+        while (lines.Count > 0 && lines[^1].Trim().Length == 0) lines.RemoveAt(lines.Count - 1);
+        if (lines.Count == 0) return "";
+        var indent = lines.Where(l => l.Trim().Length > 0).Min(l => l.Length - l.TrimStart().Length);
+        return string.Join("\n", lines.Select(l => l.Length >= indent ? l[indent..].TrimEnd() : l.Trim()));
+    }
 
     private static readonly Regex ImageTagRx = new(@"^<Image[\s/>]", RegexOptions.Compiled);
     private static readonly Regex SourceAttrRx = new(@"\sSource\s*=\s*""", RegexOptions.Compiled);
@@ -42,8 +92,14 @@ public static class XamlImporter
     public static Imported Parse(string xaml)
     {
         xaml = ClassRx.Replace(xaml, "");
-        xaml = StashImageSources(xaml);
-        xaml = ExtractEvents(xaml);
+
+        // keep the window resources as text, plus extra xmlns declarations they may rely on (xmlns:sys=...)
+        var inner = ResourcesRx.Matches(xaml).Select(m => Dedent(m.Groups["inner"].Value)).Where(t => t.Length > 0);
+        var resourcesXaml = string.Join("\n", inner);
+        var firstTag = TagRx.Match(xaml).Value;
+        var extraNs = string.Join("\n", XmlnsRx.Matches(firstTag).Select(m => m.Groups[1].Value));
+
+        xaml = OutsideResources(xaml, x => ExtractEvents(StashImageSources(x)));
         var root = XamlReader.Parse(xaml);
 
         string title = "MainWindow";
@@ -79,6 +135,18 @@ public static class XamlImporter
             if (k is Image img && img.Tag is string src) ElementProps.TryLoadImage(img, src);
         }
 
-        return new Imported(title, width, height, canvas.Background, kids);
+        // A separate dictionary, parsed from the saved text, so it does not belong to the throw-away Window.
+        var resources = BuildResources(resourcesXaml, extraNs);
+        return new Imported(title, width, height, canvas.Background, kids, resources, resourcesXaml, extraNs);
+    }
+
+    /// <summary>Builds a ResourceDictionary from the inner XAML of Window.Resources.</summary>
+    public static ResourceDictionary BuildResources(string resourcesXaml, string extraNamespaces)
+    {
+        if (string.IsNullOrWhiteSpace(resourcesXaml)) return new ResourceDictionary();
+        var xml = "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
+                  "xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" " +
+                  extraNamespaces.Replace("\n", " ") + ">\n" + resourcesXaml + "\n</ResourceDictionary>";
+        return (ResourceDictionary)XamlReader.Parse(xml);
     }
 }
